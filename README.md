@@ -2,7 +2,7 @@
 
 **Original GTA VI mod by [robin00795](https://github.com/robin00795/gta6-volumetric-drift-smoke)** · Unofficial fork by [Proper](https://github.com/properrrr)
 
-Get volumetric tire smoke during drifts and burnouts with **DLSS on and Ray Reconstruction off**. The original 3D smoke simulation, lighting, tire swirls and interaction with traffic are the work of robin00795.
+Get volumetric tire smoke during drifts and burnouts with **DLSS enabled and Ray Reconstruction on or off**. The original 3D smoke simulation, lighting, tire swirls and interaction with traffic are the work of robin00795.
 
 ## What Proper changed
 
@@ -18,7 +18,7 @@ Get volumetric tire smoke during drifts and burnouts with **DLSS on and Ray Reco
 
 ## Installation
 
-The NoRR changes were tested with **VODKA Continued 1.1.4**, Native Render, VISE and an NVIDIA RTX 4090. The plugin still needs DLSS. Other configurations may behave differently.
+**Tested in game with Ray Reconstruction both on and off.** Keep DLSS enabled in either mode. The test setup used **VODKA Continued 1.1.4**, Native Render, VISE and an NVIDIA RTX 4090. Other configurations may behave differently.
 
 1. Close the game. Download the packaged ZIP from [Releases](https://github.com/properrrr/gta6-volumetric-drift-smoke/releases) when available. GitHub source archives do not contain the compiled plugin.
 2. Back up your existing smoke ASI and INI outside the plugins folder.
