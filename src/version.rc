@@ -12,7 +12,7 @@ BEGIN
    VALUE "FileVersion", "2.3.0-proper.1\0"
    VALUE "ProductVersion", "2.3.0-proper.1\0"
    VALUE "ProductName", "Volumetric Drift Smoke\0"
-   VALUE "OriginalFilename", "fumee_drift.asi\0"
+   VALUE "OriginalFilename", "fumee_drift_proper.asi\0"
    VALUE "Comments", "Original GTA VI mod by robin00795. NoRR fork by Proper.\0"
   END
  END

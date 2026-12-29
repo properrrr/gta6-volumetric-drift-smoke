@@ -6,13 +6,19 @@ https://github.com/properrrr/gta6-volumetric-drift-smoke
 Original simulation based on Volumetric Drift Smoke for Cyberpunk 2077.
 MinHook by Tsuda Kageyu. See MinHook.txt for the BSD notice.
 
-INSTALL
-Close the game. Back up both smoke files outside plugins. Copy both files
-from this archive's plugins folder into the existing plugins folder.
-Use one copy of fumee_drift.asi. Keep VISE, Native Render and DLSS on, RR off.
-The English INI replaces the old one. Old French keys still work, but using
-the old file alone keeps the old quality settings. English keys take priority.
-To roll back, close the game and restore both original files.
+INSTALL OR UPGRADE
+Close the game. Move any existing fumee_drift.asi, fumee_drift_detour.asi,
+fumee_drift_proper.asi and fumee_drift.ini outside plugins as a backup.
+Copy plugins/fumee_drift_proper.asi and plugins/fumee_drift.ini into the
+VISE plugins folder, or run Install.bat from this extracted folder.
+Keep only one smoke ASI installed. The INI and log names are unchanged.
+Enable DLSS. Ray Reconstruction can be on or off.
+
+Already using the Proper v2.3.0-proper.1 prerelease? You can simply rename
+its fumee_drift.asi to fumee_drift_proper.asi and keep your existing INI.
+This filename lets VItal 2.5.0 distinguish the fork from the original.
+Do not rename the original robin00795 build to the fork's filename.
+To roll back, remove the Proper plugin and restore your backup.
 
 SELECT QUALITY
 Edit Preset in plugins/fumee_drift.ini. Save to reload in game.

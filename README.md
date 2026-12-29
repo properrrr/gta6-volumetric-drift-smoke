@@ -4,8 +4,12 @@
 
 Get volumetric tire smoke during drifts and burnouts with **DLSS enabled and Ray Reconstruction on or off**. The original 3D smoke simulation, lighting, tire swirls and interaction with traffic are the work of robin00795.
 
+> [!WARNING]
+> **Delete the old `fumee_drift.asi` from your plugins folder before installing `fumee_drift_proper.asi`.** Loading both can cause conflicts. Close the game first and keep any backup outside the plugins folder.
+
 ## What Proper changed
 
+- **[VItal 2.5.0](https://github.com/properrrr/VItal) compatibility.** The new filename lets VItal track this fork separately from the original mod without a VItal update.
 - **Ray Reconstruction is optional.** When DLSS omits its camera matrices, the plugin uses the VISE camera. Rotation uses radians so the smoke follows the rear wheels as you orbit the car.
 - **Three quality presets plus Custom.** Balanced lowers the smoke buffer scale from 66.7% to 55% and uses 16 pressure solver passes instead of 24 during active drifts.
 - **Less work as smoke fades.** Performance and Balanced reduce solver passes after 1.5 and 4 seconds without new smoke. Distant smoke uses wider sampling steps while the tire area retains fine detail.
@@ -20,12 +24,18 @@ Get volumetric tire smoke during drifts and burnouts with **DLSS enabled and Ray
 
 **Tested in game with Ray Reconstruction both on and off.** Keep DLSS enabled in either mode. The test setup used **VODKA Continued 1.1.4**, Native Render, VISE and an NVIDIA RTX 4090. Other configurations may behave differently.
 
-1. Close the game. Download the packaged ZIP from [Releases](https://github.com/properrrr/gta6-volumetric-drift-smoke/releases) when available. GitHub source archives do not contain the compiled plugin.
-2. Back up your existing smoke ASI and INI outside the plugins folder.
-3. Copy both files from the ZIP's `plugins` folder into the VISE `plugins` folder beside `vise_core.dll`. Keep only one smoke ASI installed. The original and fork share the same filenames.
+1. Close the game. Download the packaged ZIP from [Releases](https://github.com/properrrr/gta6-volumetric-drift-smoke/releases). GitHub source archives do not contain the compiled plugin.
+2. Move previous smoke files outside the plugins folder, including any `fumee_drift.asi` or `fumee_drift_detour.asi`. Back up your INI if you customized it.
+3. Copy `fumee_drift_proper.asi` and `fumee_drift.ini` from the ZIP's `plugins` folder into your VISE `plugins` folder beside `vise_core.dll`.
 4. Enable DLSS. To use NoRR mode, turn Ray Reconstruction off. Enter a vehicle, allow about 45 seconds for initialization, then do a sustained burnout.
 
 **Optional Windows helpers** — Run `Install.bat` from the extracted package and point it to the game folder. It stops if either smoke file already exists. With the game closed, `Uninstall.bat` moves the plugin and INI into a backup folder after confirmation. You can also remove the two files manually and restore your original backup.
+
+## VItal 2.5.0 detection
+
+Already using **Proper NoRR v2.3.0-proper.1** from before the filename change? Close the game and **rename** your existing `fumee_drift.asi` to `fumee_drift_proper.asi` instead of reinstalling. Keep `fumee_drift.ini` unchanged. This shortcut applies only to the earlier Proper prerelease. If you use robin00795’s original build, follow the installation steps above.
+
+Run **Check for updates** in VItal. The published plugin appears as **Volumetric Drift Smoke - Proper NoRR (Fork)**. If VItal has cached an older registry, allow up to 24 hours and scan again.
 
 ## Choose a preset
 
@@ -59,7 +69,7 @@ For alignment issues, set `CameraDiagnostics = 1`, rotate the camera around the 
 Use Visual Studio x64 Native Tools with the Windows SDK, VISE SDK headers, Git Bash and DXC. Set `VISE_SDK` to the SDK include folder. Put `dxc` on PATH or set `DXC` to its executable.
 
 1. Run `bash src/shaders.sh` to generate the 18 shader headers.
-2. In the x64 Native Tools prompt, run `src\build.bat`. The plugin is written to `src\output\fumee_drift.asi`.
+2. In the x64 Native Tools prompt, run `src\build.bat`. The plugin is written to `src\output\fumee_drift_proper.asi`.
 3. Copy the plugin to `package\plugins` and archive the contents of `package`. Keep the MinHook notice with the distribution.
 
 The optional `src\build.bat tests` builds a mock host and mock DLSS library for isolated testing. Never put mock libraries in the game folder.
