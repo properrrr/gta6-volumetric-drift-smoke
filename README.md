@@ -1,73 +1,72 @@
-# Fumée de drift volumétrique — GTA VI (LMB)
+# Volumetric Drift Smoke · Proper NoRR
 
-Vraie fumée simulée en 3D quand on drifte ou qu'on fait un burnout, à la place des particules du jeu.
+**Original GTA VI mod by [robin00795](https://github.com/robin00795/gta6-volumetric-drift-smoke)** · Unofficial fork by [Proper](https://github.com/properrrr)
 
-![Drift en roadster](docs/drift-roadster.webp)
-![Donut vu du dessus](docs/donut-vue-haut.webp)
-![Burnout à moto](docs/moto-burnout.webp)
+Get volumetric tire smoke during drifts and burnouts with **DLSS on and Ray Reconstruction off**. The original 3D smoke simulation, lighting, tire swirls and interaction with traffic are the work of robin00795.
 
-## Ce que ça fait
-- Simulation de fluide 3D autour de la voiture (grille de 12,5 cm), traînée de 160 m qui reste sur la piste et se dissipe.
-- Volutes qui sortent des pneus arrière, s'épaississent petit à petit et montent avec la chaleur.
-- Tourbillon sur le flanc du pneu, du côté intérieur du virage.
-- Fumée poussée par ta voiture et par les voitures autour ; elle contourne les voitures garées et ne passe pas sur la carrosserie.
-- Éclairée par la scène (jour, nuit, couleur ambiante).
-- La fumée de pneus d'origine du jeu est enlevée (réglable).
+## What Proper changed
 
-## Prérequis
-1. GTA VI sur PC avec **LMB (LarpMoreBetter) 0.8.1** ou plus récent.
-   Vodka 0.8.1 devrait marcher aussi (même base), non essayé. Autres lanceurs : non testés.
-2. **VISE** (chargeur de mods) : fourni avec LMB, à installer à part sur Vodka. Testé avec VISE 0.9.1.
-3. Carte **NVIDIA RTX**.
-4. Dans le jeu : **DLSS + Ray Reconstruction activés**.
+- **Ray Reconstruction is optional.** When DLSS omits its camera matrices, the plugin uses the VISE camera. Rotation uses radians so the smoke follows the rear wheels as you orbit the car.
+- **Three quality presets plus Custom.** Balanced lowers the smoke buffer scale from 66.7% to 55% and uses 16 pressure solver passes instead of 24 during active drifts.
+- **Less work as smoke fades.** Performance and Balanced reduce solver passes after 1.5 and 4 seconds without new smoke. Distant smoke uses wider sampling steps while the tire area retains fine detail.
+- **Visibility checks.** The renderer skips off-screen smoke volumes and skips depth filtering in empty parts of the image.
+- **English settings and logs.** Edit the INI while playing. Old French keys still work, with English keys taking priority. Stock tire smoke stays enabled until the plugin records a custom smoke frame.
 
-Rien d'autre à installer : pas de ReShade, pas de Visual C++.
-Testé avec OptiScaler, DLSS 5 NR et MFG Unlocker.
+![A roadster drifting through volumetric tire smoke](docs/drift-roadster.webp)
+
+*Original project screenshot by robin00795.* [More examples](docs/) · [Changes by version](CHANGELOG.md) · [Original project](https://github.com/robin00795/gta6-volumetric-drift-smoke)
 
 ## Installation
-Télécharge le zip dans [Releases](../../releases), ferme le jeu, lance `INSTALLER.bat`.
-Détails, réglages et dépannage : `LISEZMOI.txt` dans le zip.
 
-## Performances
-Environ 2 à 3 ms par image sur RTX 4090 quand il y a de la fumée, quasiment rien sinon (le calcul s'endort 20 s après le dernier drift).
+The NoRR changes were tested with **VODKA Continued 1.1.4**, Native Render, VISE and an NVIDIA RTX 4090. The plugin still needs DLSS. Other configurations may behave differently.
 
-## Comment ça marche
-Un greffon VISE (`fumee_drift.asi`) lit la voiture, ses roues, les voitures proches et la caméra à chaque image. Il s'intercale dans l'appel DLSS de LMB : la fumée est simulée et dessinée en calcul Direct3D 12 (`src/fumee.hlsl`), puis ajoutée à l'image juste avant le DLSS. En cas d'erreur il se coupe tout seul et la fumée du jeu revient.
+1. Close the game. Download the packaged ZIP from [Releases](https://github.com/properrrr/gta6-volumetric-drift-smoke/releases) when available. GitHub source archives do not contain the compiled plugin.
+2. Back up your existing smoke ASI and INI outside the plugins folder.
+3. Copy both files from the ZIP's `plugins` folder into the VISE `plugins` folder beside `vise_core.dll`. Keep only one smoke ASI installed. The original and fork share the same filenames.
+4. Enable DLSS. To use NoRR mode, turn Ray Reconstruction off. Enter a vehicle, allow about 45 seconds for initialization, then do a sustained burnout.
 
-Construire : invite « x64 Native Tools » de Visual Studio, `VISE_SDK` = dossier include du SDK VISE, puis `src/shaders.sh` (dxc) et `src/construit.bat`.
+**Optional Windows helpers** — Run `Install.bat` from the extracted package and point it to the game folder. It stops if either smoke file already exists. With the game closed, `Uninstall.bat` moves the plugin and INI into a backup folder after confirmation. You can also remove the two files manually and restore your original backup.
 
-## English
+## Choose a preset
 
-True 3D-simulated drift and burnout smoke for GTA VI on PC, replacing the game's tyre smoke particles.
+Edit `Preset` in [fumee_drift.ini](package/plugins/fumee_drift.ini) and save. The plugin reloads the file while the game runs.
 
-### Features
-- 3D fluid simulation around the car (12.5 cm grid) plus a 160 m world trail that stays on the track and slowly fades.
-- Smoke curls out of the rear tyres, thickens gradually and rises with the heat.
-- A small swirl on the tyre sidewall, on the inner side of the turn.
-- Pushed by your car and by nearby traffic; it flows around parked cars and never covers the bodywork.
-- Lit by the scene (day, night, ambient colour).
-- The game's own tyre smoke is removed (can be turned off).
+| Preset | Mode | Smoke scale | Ray steps | Distance | Active solver passes | Idle timeout |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | Performance | 45% | 64 | 45 m | 12 | 9 s |
+| **2** | **Balanced (default)** | **55%** | **80** | **60 m** | **16** | **12 s** |
+| 3 | Ultra | 66.7% | 112 | 80 m | 24 | 20 s |
+| 0 | Custom | INI | INI | INI | INI | INI |
 
-### Requirements
-1. GTA VI on PC with **LMB (LarpMoreBetter) 0.8.1** or newer.
-   Vodka 0.8.1 should work too (same codebase), not tried. Other launchers: untested.
-2. **VISE** mod loader: bundled with LMB, install it separately on Vodka. Tested with VISE 0.9.1.
-3. **NVIDIA RTX** graphics card.
-4. In game: **DLSS and Ray Reconstruction enabled** (LMB only hands the camera to DLSS with Ray Reconstruction).
+The scale applies to each dimension of the DLSS input. Lower settings can soften smoke and shorten trails. Ultra uses the original quality values. No controlled FPS comparison is available.
 
-Nothing else needed: no ReShade, no Visual C++ runtime. Tested alongside OptiScaler, DLSS 5 NR and MFG Unlocker.
+## Troubleshooting
 
-### Install
-Download the zip from [Releases](../../releases), close the game, run `INSTALLER.bat` (it finds LMB or Vodka on its own, or asks you to drop the game folder in the window). Settings: `bin\plugins\fumee_drift.ini`, reloaded live in game. To remove: `DESINSTALLER.bat`.
+Check `plugins/fumee_drift.log` before restarting the game. Each launch replaces the log.
 
-### Performance
-About 2-3 ms per frame on an RTX 4090 while there is smoke, almost nothing otherwise (the simulation sleeps 20 s after the last drift).
+| Log message | Meaning |
+|---|---|
+| `DLSS fallback hook active` | The alternative DLSS connection succeeded. |
+| `NoRR: VISE camera active` | The plugin is using the fallback camera. |
+| `DLSS matrices available` | The game supplied its camera through DLSS. |
+| `smoke commands recorded` | The renderer submitted smoke work to the command list. |
+| `DLSS unavailable` | Check DLSS settings and the active renderer. |
 
-### Troubleshooting
-Check `bin\plugins\fumee_drift.log`: "branche sur le DLSS de LMB" then "moteur de fumee pret" means it works; "pas de camera dans l'appel DLSS" means Ray Reconstruction is off. On any error the mod switches itself off and the game's smoke comes back.
+For alignment issues, set `CameraDiagnostics = 1`, rotate the camera around the car and save the log. Include your renderer, VISE version and preset with the log when reporting an issue.
 
-### How it works
-A VISE plugin (`fumee_drift.asi`) reads the car, its wheels, nearby vehicles and the camera every frame, and hooks LMB's DLSS call: the smoke is simulated and ray-marched in Direct3D 12 compute (`src/fumee.hlsl`) and composited into the frame right before DLSS.
+## Build from source
 
-## Crédits
-Simulation portée de Volumetric Drift Smoke (Cyberpunk 2077). Utilise [MinHook](https://github.com/TsudaKageyu/minhook) (licence BSD, `src/minhook/LICENSE.txt`).
+Use Visual Studio x64 Native Tools with the Windows SDK, VISE SDK headers, Git Bash and DXC. Set `VISE_SDK` to the SDK include folder. Put `dxc` on PATH or set `DXC` to its executable.
+
+1. Run `bash src/shaders.sh` to generate the 18 shader headers.
+2. In the x64 Native Tools prompt, run `src\build.bat`. The plugin is written to `src\output\fumee_drift.asi`.
+3. Copy the plugin to `package\plugins` and archive the contents of `package`. Keep the MinHook notice with the distribution.
+
+The optional `src\build.bat tests` builds a mock host and mock DLSS library for isolated testing. Never put mock libraries in the game folder.
+
+## Credits
+
+- **[robin00795](https://github.com/robin00795)** created the original GTA VI plugin, ported the simulation, and supplied the screenshots. This fork builds on [upstream 2.3](https://github.com/robin00795/gta6-volumetric-drift-smoke/tree/5475a26e745060f98eea6bafa06f45ecb79d3110).
+- The upstream project credits *Volumetric Drift Smoke* for Cyberpunk 2077 as the basis of the simulation.
+- [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu is included under its [BSD license](src/minhook/LICENSE.txt).
+- **Proper** maintains the NoRR camera fallback, performance tuning, English configuration and diagnostics in this fork.

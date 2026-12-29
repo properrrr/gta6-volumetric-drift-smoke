@@ -1,4 +1,6 @@
-sortie/
+output/
+shaders.h
+*.res
 *.obj
 *.exe
 *.asi

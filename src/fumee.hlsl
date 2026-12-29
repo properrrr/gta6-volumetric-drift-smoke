@@ -1,18 +1,18 @@
-// Fumee volumetrique de drift pour GTA VI (LMB). Portage en calcul 3D du simulateur
-// DriftVolume 0.18 / Volumetric Drift Smoke (Cyberpunk) : advection, flottabilite,
-// confinement, projection de pression, trainee monde, puis marche de rayons.
+// GTA VI port by robin00795 of DriftVolume 0.18 / Volumetric Drift Smoke (Cyberpunk).
+// The compute simulation uses advection, buoyancy, vorticity confinement,
+// pressure projection and a world-space trail followed by ray marching.
 #define NX 128
 #define NY 128
 #define NZ 64
-static const float H=.125;                 // maille fine : 12,5 cm, volume 16 x 16 x 8 m
+static const float H=.125;                 // Fine cells span 12.5 cm in a 16 x 16 x 8 m volume.
 static const float3 N=float3(NX,NY,NZ), EXT=float3(16,16,8);
 #define TX 320
 #define TZ 20
-static const float TH=.5;                  // trainee : 50 cm, 160 x 160 x 10 m
+static const float TH=.5;                  // Trail cells span 50 cm in a 160 x 160 x 10 m volume.
 static const float3 TN=float3(TX,TX,TZ);
 
 cbuffer C:register(b0){
- float4 P[14];          // 0 -,-,-,- 1 centre,sol 2 droite,demi-larg 3 avant,demi-long 4 vitesse,demi-haut 5 cam 6 camdroite,fx 7 camhaut,fy 8 camavant 10-13 roues,emission
+ float4 P[14];          // 1 center/ground, 2 right/half width, 3 forward/half length, 4 velocity/half height, 5-8 camera, 10-13 wheels/emission.
  float4 PrevWheel[4]; float4 WheelAct; float4 Traffic[24];
  float3 VolO; float SimDelta; float3 VolPrev; float SimYaw;
  float3 TrailO; float Time; float3 TrailPrev; float AmbK;
@@ -28,7 +28,7 @@ cbuffer C:register(b0){
  float WindY,TrafficStrength,SmokeOpacity,SmokeBrightness;
  float ShadowStrength,BillowContrast,UpperErosion,DetailScale;
  float DetailStrength,FarStepScale,RenderDistance,FineRaySteps;
- float3 SmokeTint; float TintSuivi; float BurnJet,AmbGain,Young,Image; float4 Roule; float4 Caisse; // Caisse : demi-largeur, demi-longueur, protection. Roule : sens et vitesse visibles des pneus arriere, force
+ float3 SmokeTint; float TintSuivi; float BurnJet,AmbGain,Young,Image; float4 Roule; float4 Caisse; // Caisse stores body dimensions and shielding. Roule stores direction, adaptive mode, swirl and phase.
 };
 Texture3D<float4> SVel:register(t0); Texture3D<float4> SAdv:register(t1); Texture3D<float4> SCurl:register(t2);
 Texture3D<float4> SForced:register(t3); Texture3D<float> SDiv:register(t4); Texture3D<float> SPres:register(t5);
@@ -42,21 +42,21 @@ SamplerState L:register(s0); SamplerState W:register(s1);
 
 #define SOL P[1].w
 float3 WorldCell(float3 c){return VolO+(c+.5)*H;}
-float4 F4(Texture3D<float4> t,int3 c){return t.Load(int4(c,0));}         // hors bornes : 0
+float4 F4(Texture3D<float4> t,int3 c){return t.Load(int4(c,0));}         // Return zero outside the grid.
 float F1(Texture3D<float> t,int3 c){return t.Load(int4(c,0));}
-float4 Grid(Texture3D<float4> t,float3 c){ // c en cellules, centre = entier
+float4 Grid(Texture3D<float4> t,float3 c){ // Cell centers have integer coordinates.
  if(any(c<0)||any(c>N-1))return 0;return t.SampleLevel(L,(c+.5)/N,0);}
 float4 TrailSample(float3 w,float3 o){float3 c=(w-o)/TH;if(any(c<.5)||any(c>TN-.5))return 0;return STrail.SampleLevel(L,c/TN,0);}
 float FineWeight(float3 w,float3 o){float3 d=min(w-o,o+EXT-w);return smoothstep(.5,2.5,min(d.x,min(d.y,d.z*3)));}
 float UpperPlume(float3 w){return smoothstep(UpperStart,UpperStart+max(.5,UpperTransition),w.z-SOL);}
 float SmokeDecay(float3 w){return .69314718/max(.3,lerp(LowerHalfLife,UpperHalfLife,UpperPlume(w)));}
-float GlisseLat(int k){return dot(P[4].xyz+cross(float3(0,0,SimYaw),P[10+k].xyz-P[1].xyz),P[2].xyz);} // + = la roue part vers la droite
+float GlisseLat(int k){return dot(P[4].xyz+cross(float3(0,0,SimYaw),P[10+k].xyz-P[1].xyz),P[2].xyz);} // Positive means rightward wheel slip.
 int DansAutre(float3 w){[loop]for(int i=0;i<(int)TrafficCount;i++){int b=i*4;float3 q=w-Traffic[b].xyz;if(any(abs(q)>float3(6,6,2.5)))continue;
   if(abs(dot(q,Traffic[b+1].xyz))<Traffic[b].w*.92&&abs(dot(q,Traffic[b+2].xyz))<Traffic[b+1].w*.95&&q.z>-Traffic[b+2].w*.55&&q.z<Traffic[b+2].w*.95)return i;}return -1;}
 bool Solid(float3 c){
  float3 w=WorldCell(c),q=w-P[1].xyz;if(w.z<SOL+.03)return true;if(TrafficStrength>0&&DansAutre(w)>=0)return true;
  if(abs(dot(q,P[2].xyz))<Caisse.x&&abs(dot(q,P[3].xyz))<P[3].w&&w.z>SOL+.26&&w.z<P[1].z+P[4].w){
-  for(int k=2;k<4;k++){float3 r=w-P[10+k].xyz-float3(0,0,.11);float a=dot(r,P[3].xyz);if(a*a+r.z*r.z<.21)return false;}   // passage de roue ouvert
+  for(int k=2;k<4;k++){float3 r=w-P[10+k].xyz-float3(0,0,.11);float a=dot(r,P[3].xyz);if(a*a+r.z*r.z<.21)return false;}   // Open wheel well.
   return true;}
  return false;
 }
@@ -82,7 +82,7 @@ float TrafficInside(float3 w){
   r=max(r,smoothstep(0,.25,min(e.x,min(e.y,e.z))));}
  return r*TrafficStrength;
 }
-// ------------------------------------------------------------------ simulation fine
+// Fine simulation
 [numthreads(8,8,8)]void Advect(uint3 id:SV_DispatchThreadID){
  float3 c=id,w=WorldCell(c);if(Solid(c)){U4[id]=float4(WallVel(c),0);return;}
  float dt=SimDelta;float3 prev=(w-VolPrev)/H-.5,v=0,m=0;
@@ -94,14 +94,14 @@ float TrafficInside(float3 w){
  float3 q=w-P[1].xyz,o=max(float3(abs(dot(q,P[2].xyz))-Caisse.x,abs(dot(q,P[3].xyz))-P[3].w,abs(q.z)-P[4].w),0);
  v=lerp(v,WallVel(c),exp(-dot(o,o)/.10)*min(1,dt*.7));
  float3 axle=P[2].xyz,fw=P[3].xyz;float speed=dot(P[4].xyz,fw),dir=speed<-.5?-1:1;
- for(int k=2;k<4;k++){ // deux tourbillons de pneu + tourbillons contraires qui pelent la fumee
+ for(int k=2;k<4;k++){ // Tire vortices and counter-rotating eddies peel smoke away.
   float4 e=P[10+k];float side=k==2?-1:1;float3 r=w-(e.xyz+axle*(side*.035)+float3(0,0,.12));
   float axis=dot(r,axle);float3 rad=r-axle*axis;float act=saturate(max(e.w,WheelAct[k])*1.5);
   float R=max(.2,WheelRadius),wd=max(.12,WheelSwirlWidth);if(act<=0||any(abs(r)>3*(R+wd)))continue;
   float env=exp(-dot(rad,rad)/(R*R)-axis*axis/(wd*wd));
   float om=-clamp(speed/.34+dir*max(e.w,WheelAct[k])*14,-26,26);
   v+=(cross(axle,rad)*om-v)*env*(1-exp(-dt*7*WheelSwirl))*act;
-  // la gomme qui patine jette la fumee vers l'arriere, surtout voiture presque arretee
+  // Spinning tires eject smoke backward, especially at low speed.
   float3 jt=r+fw*dir*.35+float3(0,0,.12);float jet=exp(-dot(jt,jt)/.16)*act*(1-smoothstep(3,12,abs(speed)));
   v+=(fw*(-dir*BurnJet)+axle*(side*BurnJet*.22)+float3(0,0,BurnJet*.16)-v)*jet*(1-exp(-dt*14));
   float along=dot(r,fw)*dir,behind=(1-smoothstep(-.6,.15,along))*exp(-along*along/1.6);
@@ -171,7 +171,7 @@ float NP(int3 c,int3 n){return F4(SForced,n).w>.5?F1(SPres,c):F1(SPres,n);}
   m.x+=exp(-rr*rr/.010-rx*rx/.016)*saturate((-gl*side-.6)/3.)*e.w*dt*pulse*EmissionRate*Roule.z*2.2;}
  m*=exp(-dt*8*TrafficInside(w));U4[id]=float4(clamp(m,0,float3(6,2,12)),0);
 }
-// ------------------------------------------------------------------ trainee monde
+// World-space trail
 [numthreads(8,8,4)]void TrailStep(uint3 id:SV_DispatchThreadID){
  float3 w=TrailO+(float3(id)+.5)*TH;float dt=SimDelta;float4 f=0;
  if(any(w<BMin-2)||any(w>BMax+2)){U4[id]=0;return;}
@@ -191,31 +191,31 @@ float NP(int3 c,int3 n){return F4(SForced,n).w>.5?F1(SPres,c):F1(SPres,n);}
   float3 v=mo/max(mass,.0001);v*=min(1,4/max(length(v),.0001));f=lerp(f,float4(mass/8,v),wt);}
  U4[id]=f.x<.00005?0:f;
 }
-[numthreads(4,4,3)]void OccTrail(uint3 id:SV_DispatchThreadID){ // blocs de 4 m, avec marge
+[numthreads(4,4,3)]void OccTrail(uint3 id:SV_DispatchThreadID){ // 4 m blocks with padding.
  int3 b=id*8;float3 w=TrailO+float3(b)*TH;if(any(w>BMax+2)||any(w+4<BMin-2)){U1[id]=0;return;}
  float m=0;[loop]for(int z=-1;z<=8&&m<.001;z++)[loop]for(int y=-1;y<=8;y++)[loop]for(int x=-1;x<=8;x++)m=max(m,F4(STrail,b+int3(x,y,z)).x);
  U1[id]=m>=.001?1:0;
 }
-[numthreads(4,4,4)]void OccFine(uint3 id:SV_DispatchThreadID){ // blocs de 1 m
+[numthreads(4,4,4)]void OccFine(uint3 id:SV_DispatchThreadID){ // 1 m blocks.
  int3 b=id*8;float m=0;[loop]for(int z=-1;z<=8&&m<.001;z++)[loop]for(int y=-1;y<=8;y++)[loop]for(int x=-1;x<=8;x++)m=max(m,F4(SMat,b+int3(x,y,z)).x);
- float3 w=VolO+float3(id);if(m<.001&&(any(id.xy<3)||any(id.xy>12)||id.z<1||id.z>6)){ // bord : la trainee peut apparaitre
+ float3 w=VolO+float3(id);if(m<.001&&(any(id.xy<3)||any(id.xy>12)||id.z<1||id.z>6)){ // Allow trail smoke at the edge.
   for(int i=0;i<8;i++)m=max(m,F1(SOcc,int3((w+float3(i&1,(i>>1)&1,i>>2)*.999-TrailO)/4)));}
  U1[id]=m>=.001?1:0;
 }
-// ------------------------------------------------------------------ densite, lumiere
+// Density and lighting
 float Hash3(float3 p){p=frac(p*.1031);p+=dot(p,p.yzx+33.33);return frac((p.x+p.y)*p.z);}
 [numthreads(8,8,8)]void Noise(uint3 id:SV_DispatchThreadID){float3 c=id;U4[id]=float4(Hash3(c),Hash3(c+float3(17,59,11)),Hash3(c+float3(43,7,31)),Hash3(c+float3(71,19,5)));}
 float4 Noise4(float3 p){float3 c=floor(p),f=p-c;f=f*f*(3-2*f);return SNoise.SampleLevel(W,(c+f+.5)/64,0);}
-// Matiere : fumee formee + un peu de fumee naissante, pour qu'elle s'epaississe au lieu d'apparaitre.
+// Mix mature and fresh smoke for gradual buildup.
 float BaseDensity(float3 w){
  float wt=FineWeight(w,VolO),far=wt<.999?TrailSample(w,TrailO).x:0;if(wt<=0)return far;
  float4 m=SMat.SampleLevel(L,(w-VolO)/EXT,0);return lerp(far,min(m.x+m.z*Young,4),wt);
 }
 float3 FlowAt(float3 w){float wt=FineWeight(w,VolO);float3 v=0;if(wt<.999)v=TrailSample(w,TrailO).yzw;
  if(wt>0)v=lerp(v,SVel.SampleLevel(L,(w-VolO)/EXT,0).xyz,wt);return v*min(1,5/max(length(v),.001));}
-float Coeur(float b){return 1-exp(-b*2.1);}                 // epaisseur douce : jamais un mur
-float Fil(float x){return 1-abs(2*x-1);}                     // filaments plutot que boules
-// Une couche de volutes a quatre echelles. Les coordonnees sont tordues par l'echelle du dessus.
+float Coeur(float b){return 1-exp(-b*2.1);}                 // Soft density boundary.
+float Fil(float x){return 1-abs(2*x-1);}                     // Emphasize filaments.
+// Four noise scales, each distorted by the next coarser layer.
 float Volutes(float3 w,float foot,float mince){
  float s=DetailScale;float4 a=Noise4(w*float3(.62,.62,.78)*s);float3 k=(a.yzw-.5);
  float4 b=Noise4(w*1.55*s+k*1.9);k+=(b.yzw-.5)*.5;
@@ -224,29 +224,29 @@ float Volutes(float3 w,float foot,float mince){
  if(f2>.01)d=lerp(.5,Fil(Noise4(w*8.6*s+k*3.4).x),f2*DetailStrength);
  return n+c*.23+d*.13;
 }
-// Fumee qui roule avec le pneu : un anneau epais contre le flanc exterieur, dont les rubans tournent
-// avec la gomme et s'enroulent aussi sur eux-memes. Il ne depasse pas du passage de roue.
+// Swirls wrap around the outer tire sidewall.
+// Keep the rotating ribbons inside the wheel well.
 float Rouleau(float3 w,float foot,out float cr,out float creuse){cr=1;creuse=1;float r0=0;if(Roule.z<=0)return 0;
  for(int k=2;k<4;k++){float e=P[10+k].w;if(e<.004)continue;float3 q=w-P[10+k].xyz-float3(0,0,.11);if(dot(q,q)>.45)continue;
-  float o=k==2?-1:1,gl=GlisseLat(k),cote=saturate((-gl*o-.6)/3.); // 1 = ce flanc est du cote ou la fumee reste
-  float bande=.45*(1-saturate((abs(gl)-.6)/3.));                                                           // burnout droit : seulement la bande
+  float o=k==2?-1:1,gl=GlisseLat(k),cote=saturate((-gl*o-.6)/3.); // One on the side where smoke collects.
+  float bande=.45*(1-saturate((abs(gl)-.6)/3.));                                                           // Straight burnout uses the tread only.
   if(cote<.02&&bande<.02)continue;
-  float x=dot(q,P[2].xyz)*o,y=dot(q,P[3].xyz)*Roule.x,z=q.z,r=length(float2(y,z));      // x : vers l'exterieur
-  float2 t=float2((r-.315)/.115,(x-(.12+.05*cote))/(x<.12?.08:.10+.05*cote));float irr=Noise4(float3(x*3+k*5.1,float2(y,z)*4.2+float2(Time*1.3,Time*.7))).x;float d=length(t)*lerp(.72,1.45,irr);  // contour irregulier, jamais un anneau parfait
-  float env=(1-smoothstep(.35,1.12,d))*cote*(.35+.65*saturate(.55-.6*z/max(r,.05)));   // surtout en bas, cote sortie
-  env=max(env,(.35*cote+bande)*smoothstep(.31,.36,r)*(1-smoothstep(.40,.50,r))*(1-smoothstep(.10,.18,abs(x))));   // et sur la bande de roulement
-  env*=1-smoothstep(.40,.49,r)*smoothstep(-.20,-.08,z);if(env<.004)continue;                        // l'aile reste nette
+  float x=dot(q,P[2].xyz)*o,y=dot(q,P[3].xyz)*Roule.x,z=q.z,r=length(float2(y,z));      // Positive x points outward.
+  float2 t=float2((r-.315)/.115,(x-(.12+.05*cote))/(x<.12?.08:.10+.05*cote));float irr=Noise4(float3(x*3+k*5.1,float2(y,z)*4.2+float2(Time*1.3,Time*.7))).x;float d=length(t)*lerp(.72,1.45,irr);  // Break up the ring outline.
+  float env=(1-smoothstep(.35,1.12,d))*cote*(.35+.65*saturate(.55-.6*z/max(r,.05)));   // Concentrate near the lower exit.
+  env=max(env,(.35*cote+bande)*smoothstep(.31,.36,r)*(1-smoothstep(.40,.50,r))*(1-smoothstep(.10,.18,abs(x))));   // Include the tire tread.
+  env*=1-smoothstep(.40,.49,r)*smoothstep(-.20,-.08,z);if(env<.004)continue;                        // Keep the fender clear.
   float th=atan2(z,y),po=atan2(t.y,t.x),lr=log(max(r,.12)/.33);
   float4 h=Noise4(float3(x*4+k*7.3,float2(y,z)*3.4+float2(0,Time*.9)));
   float ph=th+Roule.w-lr*1.6+(h.x-.5)*1.5;float2 g=float2(cos(ph),sin(ph));
   float4 fi=Noise4(float3(x*8+h.y*2,g*2.1+k*3.1+lr*3)),fn=Noise4(float3(x*15+h.z*3,g*4.6+lr*7+k));
   float ru=.5+.5*sin(ph*3+po+(fi.x-.5)*3.0);ru=ru*.48+fi.y*.28+Fil(fn.x)*.24;float pl=smoothstep(.26,.80,ru);
   float f=saturate(e*1.6),ar=.30+.70*smoothstep(-.9,.6,-y/max(r,.05)+.2);
-  float bombe=.62+.30*saturate(.5+.5*z/max(r,.05))+.22*saturate(t.y);                                // relief : dessus et bord exterieur clairs
+  float bombe=.62+.30*saturate(.5+.5*z/max(r,.05))+.22*saturate(t.y);                                // Highlight the top and outer edge.
   cr=lerp(cr,bombe*(.66+.44*pl),env*f);creuse*=lerp(1,.5+.7*pl,env*f*min(1,Roule.z));
   r0+=env*ar*(.08+.92*pl)*sqrt(f)*1.15*Roule.z;}
  return r0;}
-// 1 = libre, 0 = contre la carrosserie : la fumee glisse autour des toles au lieu de les traverser.
+// One in free air and zero against the vehicle body.
 float HorsCaisse(float3 w){float3 q=w-P[1].xyz;float x=abs(dot(q,P[2].xyz))-Caisse.x,y=abs(dot(q,P[3].xyz))-Caisse.y,z=w.z-SOL;
  if(x>.36||y>.1||z<.20||z>1.1)return 1;
  float k=smoothstep(.20,.34,z)*(1-smoothstep(.78,1.08,z))*(1-smoothstep(.03,.34,x))*(1-smoothstep(-.18,.08,y));
@@ -255,30 +255,30 @@ float HorsCaisse(float3 w){float3 q=w-P[1].xyz;float x=abs(dot(q,P[2].xyz))-Cais
 float Density(float3 w,float foot,out float dl){dl=1;float cr,cz,ro=Rouleau(w,foot,cr,cz);
  float base=max(0,BaseDensity(w)-.0015);if(base<=0){dl=cr;return ro;}
  float up=UpperPlume(w),co=Coeur(base);
- // le bruit est entraine par l'air : deux couches decalees dans le temps, fondues l'une dans l'autre
+ // Crossfade two time-offset noise layers advected by air.
  float3 v=FlowAt(w);const float T=1.1;float ta=Time*MotionSpeed/T,a=frac(ta),b=frac(ta+.5);float wa=1-abs(2*a-1);
  float3 oa=floor(ta)*float3(3.7,1.9,5.3),ob=floor(ta+.5)*float3(3.7,1.9,5.3)+float3(11.3,7.1,2.9);
  float n=0;if(wa>.04)n+=wa*Volutes(w-v*((a-.5)*T)+oa,foot,co);if(wa<.96)n+=(1-wa)*Volutes(w-v*((b-.5)*T)+ob,foot,co);
- n=(n-.5)/max(.45,sqrt(wa*wa+(1-wa)*(1-wa)))*.80+.5;    // contraste constant pendant le fondu
+ n=(n-.5)/max(.45,sqrt(wa*wa+(1-wa)*(1-wa)))*.80+.5;    // Maintain contrast during blending.
  float lo=lerp(.42,.20,smoothstep(0,.6,co))+up*UpperErosion,ba=.36/max(.25,BillowContrast);
  float m=saturate((n-lo)/ba);m=m*m*(3-2*m)*.65+m*.35;if(m<=0){dl=cr;return ro;}
- dl=lerp(1,saturate(.62+(n-.5)*1.9),.55*ShadowStrength);        // creux un peu plus sombres, cretes claires
+ dl=lerp(1,saturate(.62+(n-.5)*1.9),.55*ShadowStrength);        // Darken troughs and lighten ridges.
  dl*=cr;return co*(.6+.4*co)*m*1.55*cz*HorsCaisse(w)+ro;
 }
-[numthreads(8,8,8)]void Light(uint3 id:SV_DispatchThreadID){ // demi-resolution : epaisseur traversee vers la lumiere
+[numthreads(8,8,8)]void Light(uint3 id:SV_DispatchThreadID){ // Half-resolution optical thickness toward the light.
  float3 w=VolO+(float3(id)+.5)*H*2;if(BaseDensity(w)<.0005){U1[id]=1;return;}
  float s=0;for(int j=1;j<=6;j++){float c=Coeur(BaseDensity(w+LightDir*(j*.3-.1)));s+=c*(.6+.4*c)*.3;}U1[id]=exp(-s*1.7*ShadowStrength);
 }
 float LightAt(float3 w){float wt=FineWeight(w,VolO),fine=1;if(wt>0)fine=SLight.SampleLevel(L,(w-VolO)/EXT,0);if(wt>.999)return fine;
  float a=Coeur(TrailSample(w+LightDir*.7,TrailO).x),b=Coeur(TrailSample(w+LightDir*1.7,TrailO).x);return lerp(exp(-(a*(.6+.4*a)*.9+b*(.6+.4*b)*1.1)*1.7*ShadowStrength),fine,wt);}
-// La lumiere rebondit beaucoup dans une fumee claire : trois diffusions de plus en plus douces.
+// Approximate light scattering with three progressively softer samples.
 float3 Eclaire(float3 p,float dl){float t=max(LightAt(p),1e-4);float d=t*.36+pow(t,.38)*.25+pow(t,.13)*.12;
  float ciel=lerp(.72,1,saturate((p.z-SOL)/2.2));return float3(1,.985,.96)*(d*dl)+float3(.235,.245,.26)*ciel*lerp(1,dl,.5);}
-// ------------------------------------------------------------------ image
+// Rendering
 float SceneZ(float2 uv){int2 p=clamp(int2(uv*FullSize),0,int2(FullSize)-1);float r=SDepth.Load(int3(p,0))-DepthAB.y;
  float z=DepthAB.x/(abs(r)<1e-9?1e-9:r);return z<=0||z>100000?100000:z;}
-float3 RayDir(float2 uv){return P[8].xyz+P[6].xyz*((uv.x-.5)/P[6].w)+P[7].xyz*((.5-uv.y)/P[7].w);} // profondeur 1
-// Lumiere de la scene mesuree sur les surfaces proches de la fumee, stable dans le temps.
+float3 RayDir(float2 uv){return P[8].xyz+P[6].xyz*((uv.x-.5)/P[6].w)+P[7].xyz*((.5-uv.y)/P[7].w);} // Unit view depth.
+// Estimate scene lighting near smoke and stabilize it over time.
 [numthreads(1,1,1)]void Ambient(uint3 id:SV_DispatchThreadID){
  float3 a=0,g=0;float s=0;float3 at=P[1].xyz;
  [loop]for(int y=0;y<36;y++)[loop]for(int x=0;x<64;x++){float2 uv=(float2(x,y)+.5)/float2(64,36);
@@ -303,8 +303,8 @@ float4 March(float2 uv,float surfZ,float jit){
   float oc=fine?F1(SOccF,bl):F1(SOcc,bl);
   if(oc<.5){float3 face=o+(float3(bl)+float3(ray.x>=0,ray.y>=0,ray.z>=0))*bs,nx=(face-pr)/sr;
    float j=max(.002,min(nx.x,min(nx.y,nx.z))+.001);if(!fine&&travel<fe)j=min(j,fe-travel+.0002);travel+=j;continue;}
-  float fsz=lerp(.17,.5,smoothstep(20,80,travel))*clamp(FarStepScale,.6,2),st=fine?fs:fsz,ds=min(ex-travel,st);
-  if(fine)for(int k=2;k<4;k++){float3 r=pr-P[10+k].xyz-float3(0,0,.11);if(P[10+k].w>.004&&dot(r,r)<.5)ds=min(ds,.045);} // pas fin pres du pneu
+  float fsz=lerp(.17,.5,smoothstep(20,80,travel))*clamp(FarStepScale,.6,2),st=fine?fs*(1+.35*Roule.y*smoothstep(9,22,travel)):fsz,ds=min(ex-travel,st);
+  if(fine)for(int k=2;k<4;k++){float3 r=pr-P[10+k].xyz-float3(0,0,.11);if(P[10+k].w>.004&&dot(r,r)<.5)ds=min(ds,.045);} // Use small steps near the tires.
   if(!fine&&travel<fe)ds=min(ds,fe-travel+.0002);
   float3 p=cam+ray*(travel+jit*ds);travel+=ds;float dl,foot=max(st*.85,travel/(P[7].w*LowSize.y));
   float d=Density(p,foot,dl)*(1-smoothstep(RenderDistance-8,RenderDistance,travel))*saturate((surf-(travel-(1-jit)*ds))/max(.03,SurfaceSoftness));
@@ -315,17 +315,20 @@ float4 March(float2 uv,float surfZ,float jit){
 }
 [numthreads(8,8,1)]void MarchCS(uint3 id:SV_DispatchThreadID){if(any(float2(id.xy)>=LowSize))return;
  float2 uv=(float2(id.xy)+.5)/LowSize;float z=SceneZ(uv);UZ[id.xy]=z;
- float2 q=float2(id.xy)+5.588238*fmod(Image,64);U2[id.xy]=March(uv,z,frac(52.9829189*frac(dot(q,float2(.06711056,.00583715)))));} // decalage par pixel : plus de tranches visibles
-float4 Upsample(float2 uv){ // 9 points, doux, sans deborder sur les objets proches ou lointains
- float ref=SceneZ(uv);float2 g=uv*LowSize-.5;int2 b=int2(floor(g+.5));float4 v=0;float t=0;int2 mxp=int2(LowSize)-1;float dz[9];float nr=1e9;int k=0;
- for(k=0;k<9;k++){dz[k]=abs(SLowZ.Load(int3(clamp(b+int2(k%3-1,k/3-1),0,mxp),0))-ref);nr=min(nr,dz[k]);}
- for(k=0;k<9;k++){int2 q=b+int2(k%3-1,k/3-1);float2 e=float2(q)-g;float w=exp(-dot(e,e)*1.25)*exp(-min(40,(dz[k]-nr)/max(ref*.015,.05)));v+=SLow.Load(int3(clamp(q,0,mxp),0))*w;t+=w;}
+ float2 q=float2(id.xy)+5.588238*fmod(Image,64);U2[id.xy]=March(uv,z,frac(52.9829189*frac(dot(q,float2(.06711056,.00583715)))));} // Per-pixel jitter hides slice boundaries.
+float4 Upsample(float2 uv){ // Nine depth-aware taps preserve object edges.
+ float ref=SceneZ(uv);float2 g=uv*LowSize-.5;int2 b=int2(floor(g+.5));float4 v=0;float t=0;int2 mxp=int2(LowSize)-1;float4 samples[9];float coverage=0;
+ [unroll]for(int i=0;i<9;i++){samples[i]=SLow.Load(int3(clamp(b+int2(i%3-1,i/3-1),0,mxp),0));coverage=max(coverage,samples[i].a);}
+ [branch]if(coverage==0)return 0;
+ float dz[9];float nr=1e9;int k=0;
+ [unroll]for(k=0;k<9;k++){dz[k]=abs(SLowZ.Load(int3(clamp(b+int2(k%3-1,k/3-1),0,mxp),0))-ref);nr=min(nr,dz[k]);}
+ [unroll]for(k=0;k<9;k++){int2 q=b+int2(k%3-1,k/3-1);float2 e=float2(q)-g;float w=exp(-dot(e,e)*1.25)*exp(-min(40,(dz[k]-nr)/max(ref*.015,.05)));v+=samples[k]*w;t+=w;}
  return v/max(t,1e-6);
 }
 float3 Mix(float3 s,float4 v,float2 uv){
  if(Debug>.5){if(uv.x<.08&&uv.y<.08)return SAmb.Load(int4(0,0,0,0)).rgb*AmbGain;}
  return s*(1-v.a)+v.rgb;}
-[numthreads(8,8,1)]void Compose(uint3 id:SV_DispatchThreadID){if(any(float2(id.xy)>=FullSize))return;   // avant le DLSS : copie
+[numthreads(8,8,1)]void Compose(uint3 id:SV_DispatchThreadID){if(any(float2(id.xy)>=FullSize))return;   // Before DLSS, write a copy.
  float2 uv=(float2(id.xy)+.5)/FullSize;float4 s=SScene.Load(int3(id.xy,0));U2[id.xy]=float4(Mix(s.rgb,Upsample(uv),uv),s.a);}
-[numthreads(8,8,1)]void ComposeOut(uint3 id:SV_DispatchThreadID){uint w,h;U2.GetDimensions(w,h);if(id.x>=w||id.y>=h)return; // apres : sur place
+[numthreads(8,8,1)]void ComposeOut(uint3 id:SV_DispatchThreadID){uint w,h;U2.GetDimensions(w,h);if(id.x>=w||id.y>=h)return; // After DLSS, blend in place.
  float2 uv=(float2(id.xy)+.5)/float2(w,h);float4 v=Upsample(uv);if(v.a<1e-5&&Debug<.5)return;float4 s=U2[id.xy];U2[id.xy]=float4(Mix(s.rgb,v,uv),s.a);}

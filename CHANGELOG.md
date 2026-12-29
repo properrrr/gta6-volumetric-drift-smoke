@@ -1,15 +1,25 @@
 # Changelog
 
-## 2.3
-- Tourbillon seulement du côté intérieur du virage, plus discret.
-- Les voitures les plus proches agissent sur la fumée ; elle contourne les voitures garées.
-- Installeur compatible avec la disposition de Vodka.
+## 2.3.0-proper.1 · Release candidate
 
-## 2.2
-- Tourbillon en volume sur le flanc du pneu ; la fumée ne passe plus sur la carrosserie.
+Proper's first fork of [robin00795's 2.3 release](https://github.com/robin00795/gta6-volumetric-drift-smoke/releases).
 
-## 2.1
-- Rendu plus réaliste (volutes au lieu de boules), apparition progressive, fumée qui roule avec le pneu.
+- Use the VISE camera when DLSS does not provide camera matrices. Correct rotation during camera orbits and use the active render aspect ratio.
+- Add Performance, Balanced, Ultra and Custom presets. Default to Balanced with the supplied English INI.
+- Reduce pressure solver work as smoke dissipates, increase distant sampling intervals, skip fully off-screen rendering and avoid depth filtering on empty pixels.
+- Delay stock particle suppression until a custom smoke frame is recorded.
+- Add English logs, optional wheel projection diagnostics and a fork-specific Windows version resource.
 
-## 2.0
-- Première version : simulation volumétrique branchée sur le DLSS de LMB, fumée d'origine enlevée.
+## Original history by robin00795
+
+### 2.3
+- Refined inside tire swirl, added nearby traffic interaction and supported the Vodka installation layout.
+
+### 2.2
+- Added volumetric tire sidewall swirls and prevented smoke from passing through the bodywork.
+
+### 2.1
+- Improved wisps, gradual buildup and tire rotation effects.
+
+### 2.0
+- Introduced volumetric smoke through LMB's DLSS pipeline and replaced the original tire particles.

@@ -1,5 +1,5 @@
-// Moteur de fumee : n'enregistre que des calculs dans la liste de commandes recue.
-// Ne change jamais l'etat des textures du jeu (il les recoit deja lisibles).
+// Record compute work into the supplied command list.
+// The game provides readable textures. Preserve their states.
 #pragma once
 #include <windows.h>
 #include <d3d12.h>
@@ -19,7 +19,7 @@ inline V operator+(V a,V b){return{a.x+b.x,a.y+b.y,a.z+b.z};} inline V operator-
 inline V operator*(V a,float s){return{a.x*s,a.y*s,a.z*s};} inline float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V cross(V a,V b){return{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};} inline float len(V a){return std::sqrt(dot(a,a));}
 struct F4{float x=0,y=0,z=0,w=0;F4()=default;F4(float a,float b,float c,float d):x(a),y(b),z(c),w(d){}F4(V v,float d=0):x(v.x),y(v.y),z(v.z),w(d){}};
-struct Reglages{ // memes noms que dans le .ini et que dans la version Cyberpunk
+struct Reglages{ // Names shared by the INI and the Cyberpunk simulation.
  float EmissionRate=1.5f,SourceWidth=.85f,SourceLength=.85f,MaturationSeconds=.6f,MovingEmission=1.25f,SourcePulse=.18f,WheelSwirl=1.4f,WheelRadius=.38f,
  WheelSwirlWidth=.3f,WheelWake=1,Buoyancy=1.1f,HeatLifetime=2,UpperStart=.8f,UpperTransition=1.6f,UpperLift=.4f,LowerTurbulence=.55f,
  UpperTurbulence=1.35f,TurbulenceScale=1,MotionSpeed=1,Vorticity=1,LowerHalfLife=4.2f,UpperHalfLife=1.6f,AirDrag=1,WindX=0,
@@ -31,11 +31,13 @@ struct alignas(16) Const{
  float LowW,LowH,FullW,FullH,DepthA,DepthB,PrevValid,Debug;V LightDir;float SurfaceSoftness;Reglages R;V Tint;float TintSuivi;float BurnJet,AmbGain,Young=.05f,Image=0;F4 Roule,Caisse;};
 static_assert(sizeof(Reglages)==36*4);
 struct Voiture{V centre,droite,avant,vitesse;float demiLarg=.95f,demiLong=2.3f,demiHaut=.55f;};
-struct Scene{ // ce que le jeu fournit pour une image
+struct Scene{ // Game data for one frame.
  bool valide=false;float dt=0;Voiture moi;float sol=0;std::array<V,4> roue{};std::array<float,4> glisse{};std::vector<Voiture> autres;};
-struct Camera{V pos,droite,haut,avant;float px=1,py=1;float a=0,b=0;}; // px,py : echelles de projection ; z=a/(prof-b)
-struct Options{float resolution=.667f,chauffe=1.8f,courbe=1.25f,veille=20,teinte=.3f,douceur=.16f,jet=6.5f,gain=8.5f,montee=.55f,naissante=.05f,roulement=1,caisse=1;bool debug=false;V lumiere{-.4f,-.3f,.85f};V couleur{1,1,1};};
+struct Camera{V pos,droite,haut,avant;float px=1,py=1;float a=0,b=0;}; // Projection scales px and py. View depth equals a / (depth - b).
+struct Options{bool adaptive=false;float resolution=.667f,chauffe=1.8f,courbe=1.25f,veille=20,teinte=.3f,douceur=.16f,jet=6.5f,gain=8.5f,montee=.55f,naissante=.05f,roulement=1,caisse=1;bool debug=false;V lumiere{-.4f,-.3f,.85f};V couleur{1,1,1};};
+#include "culling.inl"
 struct Moteur{
+ bool culled=false;
  enum{VEL,ADV,CURL,FORCED,DIV,PA,PB,MA,MB,PRED,TA,TB,OCC,OCCF,LIGHT,NOISE,LOW,LOWZ,AMB,COPIE,NB};
  enum Pass{Advect,Curl,Confine,Diverge,Clear1,Jacobi,Project,Predict,Transport,TrailStep,OccTrail,OccFine,Noise,Light,Ambient,MarchCS,Compose,ComposeOut,NP};
  ComPtr<ID3D12Device> dev;ComPtr<ID3D12RootSignature> rs;ComPtr<ID3D12PipelineState> pso[NP];
@@ -62,11 +64,11 @@ struct Moteur{
 #define B(x) {g_##x,sizeof(g_##x)}
   B(Advect),B(Curl),B(Confine),B(Diverge),B(Clear1),B(Jacobi),B(Project),B(Predict),B(Transport),B(TrailStep),B(OccTrail),B(OccFine),B(Noise),B(Light),B(Ambient),B(MarchCS),B(Compose),B(ComposeOut)};
 #undef B
-  for(int i=0;i<NP;i++){D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=rs.Get();pd.CS={co[i].p,co[i].n};if(FAILED(hr=dev->CreateComputePipelineState(&pd,IID_PPV_ARGS(&pso[i]))))return echec("programme",hr);}
+  for(int i=0;i<NP;i++){D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=rs.Get();pd.CS={co[i].p,co[i].n};if(FAILED(hr=dev->CreateComputePipelineState(&pd,IID_PPV_ARGS(&pso[i]))))return echec("shader",hr);}
   D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,RING*PAR,D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,0};
-  if(FAILED(hr=dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap))))return echec("descripteurs",hr);inc=dev->GetDescriptorHandleIncrementSize(hd.Type);
+  if(FAILED(hr=dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap))))return echec("descriptors",hr);inc=dev->GetDescriptorHandleIncrementSize(hd.Type);
   D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_UPLOAD};D3D12_RESOURCE_DESC r{};r.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;r.Width=RING*2048;r.Height=r.DepthOrArraySize=r.MipLevels=1;r.SampleDesc.Count=1;r.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-  static_assert(sizeof(Const)<=2048);if(FAILED(hr=dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&r,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&cb))))return echec("tampon",hr);cb->Map(0,nullptr,(void**)&map);
+  static_assert(sizeof(Const)<=2048);if(FAILED(hr=dev->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&r,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&cb))))return echec("buffer",hr);cb->Map(0,nullptr,(void**)&map);
   auto q=DXGI_FORMAT_R16G16B16A16_FLOAT,s=DXGI_FORMAT_R16_FLOAT;
   for(int i:{VEL,ADV,CURL,FORCED,MA,MB,PRED})if(!tex(i,q,128,128,64))return false;for(int i:{DIV,PA,PB})if(!tex(i,s,128,128,64))return false;
   for(int i:{TA,TB})if(!tex(i,q,320,320,20))return false;
@@ -95,41 +97,48 @@ struct Moteur{
   if(ext)uav(ext,lisible(ext->GetDesc().Format),0);for(int i:out)uav(t[i].Get(),fmt[i],t[i]->GetDesc().Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE3D);while(pos<b+2)uav(nullptr,DXGI_FORMAT_R16_FLOAT,0);
   l->SetComputeRootDescriptorTable(2,gpu(b));l->SetPipelineState(pso[p].Get());l->Dispatch(x,y,z);if(ext){D3D12_RESOURCE_BARRIER u{};u.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;u.UAV.pResource=ext;l->ResourceBarrier(1,&u);}}
  static float snap(float v,float p){return std::floor(v/p)*p;}
- // Rend vrai s'il y a de la fumee a dessiner cette image.
+ // Return true when this frame needs smoke.
  bool prepare(const Scene&s,const Camera&cam,UINT W,UINT H_,DXGI_FORMAT f){
   for(size_t i=0;i<tombe.size();)if(--tombe[i].first<=0)tombe.erase(tombe.begin()+i);else i++;
   float dt=std::clamp(s.dt,0.f,.05f);temps+=dt;bool emet=false;std::array<float,4> em{};
   for(int k=2;k<4;k++){float g=s.valide?std::clamp(s.glisse[k],0.f,1.f):0;
    if(g>.02f)chaleur[k]=std::min(1.f,chaleur[k]+dt*(.45f+.55f*g)/std::clamp(opt.chauffe,.2f,5.f));else chaleur[k]=std::max(0.f,chaleur[k]-dt*.8f);
    float q=std::clamp((chaleur[k]-.05f)/.95f,0.f,1.f);q=q*q*(3-2*q);float vise=g>.02f?g*std::pow(q,opt.courbe):0;
-   lisse[k]+=(vise-lisse[k])*(1-std::exp(-dt/std::max(.02f,vise>lisse[k]?opt.montee:opt.montee*.6f)));if(lisse[k]<.004f&&vise<=0)lisse[k]=0; // monte et retombe en douceur
+   lisse[k]+=(vise-lisse[k])*(1-std::exp(-dt/std::max(.02f,vise>lisse[k]?opt.montee:opt.montee*.6f)));if(lisse[k]<.004f&&vise<=0)lisse[k]=0; // Smooth attack and decay.
    em[k]=lisse[k];emet|=em[k]>.01f||g>.1f;}
   if(emet){if(temps-dernier>opt.veille){reset=true;piste.clear();}dernier=temps;}
   if(temps-dernier>opt.veille){reset=true;return false;}
+  // The caller restores the configured iteration budget each frame.
+  if(opt.adaptive){
+   double age=temps-dernier;
+   if(age>4)iter=std::max(4u,(iter/2)&~1u);
+   else if(age>1.5)iter=std::max(4u,((iter*3)/4)&~1u);
+  }
   UINT nlw=std::max(64u,UINT(W*opt.resolution)),nlh=std::max(64u,UINT(H_*opt.resolution));
   if(!t[LOW]||nlw!=lw||nlh!=lh){lw=nlw;lh=nlh;if(!tex(LOW,DXGI_FORMAT_R16G16B16A16_FLOAT,lw,lh,0)||!tex(LOWZ,DXGI_FORMAT_R32_FLOAT,lw,lh,0))return false;}
   if(f!=DXGI_FORMAT_UNKNOWN&&(!t[COPIE]||fw!=W||fh!=H_||copieFmt!=f)){if(!tex(COPIE,f,W,H_,0))return false;copieFmt=f;}fw=W;fh=H_;
   const Voiture&m=s.moi;V no{snap(m.centre.x-8,.125f),snap(m.centre.y-8,.125f),snap(s.sol-.5f,.125f)};if((!s.valide||s.dt<=0)&&!reset)no=vo;
   V nt{snap(m.centre.x-80,.5f),snap(m.centre.y-80,.5f),snap(s.sol-1.5f,.5f)};if((!s.valide||s.dt<=0)&&!reset)nt=to;
-  if(!reset&&len(no-vo)>12)reset=true; // teleportation
+  if(!reset&&len(no-vo)>12)reset=true; // Reset after a teleport.
   if(reset){piste.clear();precOk=false;}
   c.VolPrev=reset?no:vo;vo=c.VolO=no;c.TrailPrev=reset?nt:to;to=c.TrailO=nt;
   if(emet&&(piste.empty()||temps-piste.back().t>.2))piste.push_back({m.centre,temps});
   while(!piste.empty()&&temps-piste.front().t>opt.veille)piste.erase(piste.begin());
   V lo{m.centre.x-8,m.centre.y-8,to.z},hi{m.centre.x+8,m.centre.y+8,to.z+10};for(auto&p:piste){lo.x=std::min(lo.x,p.p.x-12);lo.y=std::min(lo.y,p.p.y-12);hi.x=std::max(hi.x,p.p.x+12);hi.y=std::max(hi.y,p.p.y+12);}
   c.BMin={std::max(lo.x,to.x+.5f),std::max(lo.y,to.y+.5f),lo.z};c.BMax={std::min(hi.x,to.x+159.5f),std::min(hi.y,to.y+159.5f),hi.z};
+  culled=outsideView(c.BMin,c.BMax,cam,reg.RenderDistance);
   c.P[1]=F4(m.centre,s.sol);c.P[2]=F4(m.droite,m.demiLarg);c.P[3]=F4(m.avant,m.demiLong);c.P[4]=F4(m.vitesse,m.demiHaut);
   c.P[5]=F4(cam.pos);c.P[6]=F4(cam.droite,.5f*cam.px);c.P[7]=F4(cam.haut,.5f*cam.py);c.P[8]=F4(cam.avant);c.DepthA=cam.a;c.DepthB=cam.b;
   for(int k=0;k<4;k++){c.P[10+k]=F4(s.roue[k],em[k]);c.PrevWheel[k]=F4(rouePrec[k]);rouePrec[k]=s.roue[k];}
   c.WheelAct=F4(0,0,s.glisse[2],s.glisse[3]);c.PrevValid=precOk?1.f:0.f;precOk=s.valide;
   c.SimDelta=std::max(dt,.001f);c.SimYaw=reset||dt<=0?0:std::clamp(cross(avantPrec,m.avant).z/dt,-4.f,4.f);avantPrec=m.avant;
   c.Time=float(std::fmod(temps,4000.));c.AmbK=1-std::exp(-dt*3);c.Reset=reset?1.f:0.f;UINT n=0;
-  std::vector<const Voiture*> pr;for(auto&a:s.autres)pr.push_back(&a);std::sort(pr.begin(),pr.end(),[&](auto x,auto y){return len(x->centre-m.centre)<len(y->centre-m.centre);}); // les plus proches d'abord
-  for(auto pa:pr){const Voiture&a=*pa;if(n>=6)break;if(a.centre.x<lo.x-6||a.centre.x>hi.x+6||a.centre.y<lo.y-6||a.centre.y>hi.y+6)continue;c.Traffic[n*4]=F4(a.centre,a.demiLarg);c.Traffic[n*4+1]=F4(a.droite,a.demiLong);c.Traffic[n*4+2]=F4(a.avant,a.demiHaut);c.Traffic[n*4+3]=F4(a.vitesse,1);n++;}
+  // Vehicles already sorted nearest first on the game thread.
+  for(const auto&a:s.autres){if(n>=6)break;if(a.centre.x<lo.x-6||a.centre.x>hi.x+6||a.centre.y<lo.y-6||a.centre.y>hi.y+6)continue;c.Traffic[n*4]=F4(a.centre,a.demiLarg);c.Traffic[n*4+1]=F4(a.droite,a.demiLong);c.Traffic[n*4+2]=F4(a.avant,a.demiHaut);c.Traffic[n*4+3]=F4(a.vitesse,1);n++;}
   c.TrafficCount=float(n);c.LowW=float(lw);c.LowH=float(lh);c.FullW=float(W);c.FullH=float(H_);c.Debug=opt.debug?1.f:0.f;float il=1/std::max(.01f,len(opt.lumiere));c.LightDir=opt.lumiere*il;
   c.SurfaceSoftness=opt.douceur;c.R=reg;c.Tint=opt.couleur;c.TintSuivi=opt.teinte;c.BurnJet=opt.jet;c.AmbGain=opt.gain;c.Young=opt.naissante;{float lx=0;for(int k=2;k<4;k++)lx=std::max(lx,std::abs(dot(s.roue[k]-m.centre,m.droite)));
-   c.Caisse=F4(std::clamp(lx+.15f,m.demiLarg*.85f,m.demiLarg*1.16f),m.demiLong/.95f,std::clamp(opt.caisse,0.f,1.f),0);} // les pneus affleurent la carrosserie
-  {float vi=dot(m.vitesse,m.avant),se=vi<-.5f?-1.f:1.f;phase=std::fmod(phase+dt*(7.f+std::min(std::abs(vi)*.35f,6.f)),6.2831853f);c.Roule={se,0,opt.roulement,phase};}c.Image=float(image++%64);return true;}
+   c.Caisse=F4(std::clamp(lx+.15f,m.demiLarg*.85f,m.demiLarg*1.16f),m.demiLong/.95f,std::clamp(opt.caisse,0.f,1.f),0);} // Tires sit near the outer edge of the body.
+  {float vi=dot(m.vitesse,m.avant),se=vi<-.5f?-1.f:1.f;phase=std::fmod(phase+dt*(7.f+std::min(std::abs(vi)*.35f,6.f)),6.2831853f);c.Roule={se,opt.adaptive?1.f:0.f,opt.roulement,phase};}c.Image=float(image++%64);return true;}
  void debut(ID3D12GraphicsCommandList*l){ring=(ring+1)%RING;pos=0;memcpy(map+ring*2048,&c,sizeof c);ID3D12DescriptorHeap*h[]={heap.Get()};l->SetDescriptorHeaps(1,h);l->SetComputeRootSignature(rs.Get());l->SetComputeRootConstantBufferView(0,cb->GetGPUVirtualAddress()+ring*2048);}
  void simule(ID3D12GraphicsCommandList*l,bool avance){
   const UINT x=16,y=16,z=8;if(!bruit){lectures(l,M(false),T(false));passe(l,Noise,{NOISE},8,8,8);bruit=true;}
@@ -141,10 +150,10 @@ struct Moteur{
   lectures(l,m1,t0);passe(l,TrailStep,{t1},40,40,5);lectures(l,m1,t1);passe(l,OccTrail,{OCC},10,10,1);passe(l,OccFine,{OCCF},4,4,2);passe(l,Light,{LIGHT},8,8,4);
   mPing=!mPing;tPing=!tPing;reset=false;}
  void eclaire(ID3D12GraphicsCommandList*l){lectures(l,M(false),T(false));passe(l,Ambient,{AMB},1,1,1);passe(l,MarchCS,{LOW,LOWZ},(lw+7)/8,(lh+7)/8,1);}
- // Avant le DLSS : rend une copie de l'image avec la fumee. L'image du jeu n'est pas touchee.
- ID3D12Resource* avant(ID3D12GraphicsCommandList*l,ID3D12Resource*coul,ID3D12Resource*pr,bool avance){scene=coul;prof=pr;debut(l);simule(l,avance);eclaire(l);passe(l,Compose,{COPIE},(fw+7)/8,(fh+7)/8,1);
+ // Before DLSS, composite into a copy to preserve the input image.
+ ID3D12Resource* avant(ID3D12GraphicsCommandList*l,ID3D12Resource*coul,ID3D12Resource*pr,bool avance){scene=coul;prof=pr;debut(l);simule(l,avance);if(culled)return nullptr;eclaire(l);passe(l,Compose,{COPIE},(fw+7)/8,(fh+7)/8,1);
   D3D12_RESOURCE_BARRIER b{};b.Transition={t[COPIE].Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,st[COPIE],D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE};st[COPIE]=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;l->ResourceBarrier(1,&b);return t[COPIE].Get();}
- // Apres le DLSS : ajoute la fumee sur l'image de sortie.
- void apres(ID3D12GraphicsCommandList*l,ID3D12Resource*coul,ID3D12Resource*pr,ID3D12Resource*out,bool avance){scene=coul;prof=pr;debut(l);simule(l,avance);eclaire(l);auto d=out->GetDesc();passe(l,ComposeOut,{},UINT(d.Width+7)/8,(d.Height+7)/8,1,out);}
+ // After DLSS, composite in place.
+ void apres(ID3D12GraphicsCommandList*l,ID3D12Resource*coul,ID3D12Resource*pr,ID3D12Resource*out,bool avance){scene=coul;prof=pr;debut(l);simule(l,avance);if(culled)return;eclaire(l);auto d=out->GetDesc();passe(l,ComposeOut,{},UINT(d.Width+7)/8,(d.Height+7)/8,1,out);}
 };
 }

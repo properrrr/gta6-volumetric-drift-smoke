@@ -1,5 +1,5 @@
 import sys,zlib,struct
-# planche.py sortie.png colonnes reduc images.ppm...
+# contact_sheet.py output.png columns scale images.ppm...
 out,cols,red=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]);ims=[]
 for f in sys.argv[4:]:
     d=open(f,'rb').read();a=d.split(b'\n',3);w,h=map(int,a[1].split());px=a[3];W,H=w//red,h//red;rows=[]

@@ -1,4 +1,4 @@
-// faux DLSS : note la texture de couleur recue
+// Mock DLSS records the input color texture.
 #include <windows.h>
 extern "C" __declspec(dllexport) void* derniere_couleur=nullptr; extern "C" __declspec(dllexport) int appels=0;
 extern "C" __declspec(dllexport) __declspec(noinline) unsigned NVSDK_NGX_D3D12_EvaluateFeature(void*,const void*,void*p,void*){void*r=nullptr;((unsigned(***)(void*,const char*,void**))p)[0][9](p,"Color",&r);derniere_couleur=r;appels++;return 1;}

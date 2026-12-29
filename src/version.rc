@@ -1,0 +1,23 @@
+1 VERSIONINFO
+FILEVERSION 2,3,0,1
+PRODUCTVERSION 2,3,0,1
+FILEOS 0x40004
+FILETYPE 2
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "Volumetric Drift Smoke - Proper NoRR\0"
+   VALUE "FileVersion", "2.3.0-proper.1\0"
+   VALUE "ProductVersion", "2.3.0-proper.1\0"
+   VALUE "ProductName", "Volumetric Drift Smoke\0"
+   VALUE "OriginalFilename", "fumee_drift.asi\0"
+   VALUE "Comments", "Original GTA VI mod by robin00795. NoRR fork by Proper.\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END

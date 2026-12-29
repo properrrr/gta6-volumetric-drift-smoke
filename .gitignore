@@ -1,4 +1,5 @@
-sortie/
+output/
+*.res
 *.obj
 *.exe
 *.asi
